@@ -64,12 +64,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          docker image prune -af > /dev/null
-          df -h /
+      # Runners have about 87 GB free; a region build needs about 7 GB (Austria), no cleanup needed.
+      - name: Disk space
+        run: df -h /
 
       - uses: actions/setup-java@v6
         with:
