@@ -96,7 +96,8 @@ jobs:
           docker pull -q "$GDAL_IMAGE"
 
       - name: Download inputs
-        timeout-minutes: 90
+        # Geofabrik delivered Austria in 31–46 min (0.3–0.6 MB/s); leave room for slower days.
+        timeout-minutes: 150
         run: scripts/download.sh "regions/${{ matrix.region }}.env"
 
       - name: Build
