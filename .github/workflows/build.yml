@@ -91,6 +91,7 @@ jobs:
           docker pull -q "$GDAL_IMAGE"
 
       - name: Download inputs
+        timeout-minutes: 90
         run: scripts/download.sh "regions/${{ matrix.region }}.env"
 
       - name: Build
@@ -138,7 +139,7 @@ jobs:
 
   cleanup-failed:
     needs: [prepare, build, publish]
-    if: failure() && needs.prepare.result == 'success'
+    if: (failure() || cancelled()) && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Delete draft release of the failed run

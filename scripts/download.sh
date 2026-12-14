@@ -2,28 +2,56 @@
 # Download all inputs for one region into work/<region>/input.
 # Usage: scripts/download.sh regions/austria.env
 # Re-runnable: finished files are skipped, partial files are resumed.
+# Prints progress every 60 s, so a slow or stalled server is visible in CI logs.
 set -euo pipefail
 source "$1"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IN="$ROOT/work/$REGION_ID/input"
 mkdir -p "$IN/dem" "$IN/rd5"
+export IN
 
 fetch() { # url dest
   if [[ -s "$2" ]]; then echo "skip $(basename "$2")"; return; fi
+  local t0=$SECONDS
   echo "get  $1"
-  if curl -fsSL --retry 5 -C - -o "$2.part" "$1"; then mv "$2.part" "$2"; else echo "FAIL $1"; return 1; fi
+  # Abort a transfer that stays below 20 KB/s for 2 min, then resume it (-C -) on retry.
+  if curl -fsSL -C - --retry 10 --retry-delay 15 --retry-all-errors \
+       --connect-timeout 30 --speed-limit 20000 --speed-time 120 \
+       -o "$2.part" "$1"; then
+    mv "$2.part" "$2"
+    echo "done $(basename "$2") $(( $(stat -c %s "$2") / 1048576 )) MB in $((SECONDS - t0)) s"
+  else
+    echo "FAIL $1"; return 1
+  fi
 }
 export -f fetch
 
+progress() { # print size and rate of every partial download once a minute
+  declare -A last
+  while sleep 60; do
+    while IFS= read -r -d '' f; do
+      size=$(stat -c %s "$f" 2>/dev/null || echo 0)
+      prev=${last[$f]:-$size}
+      echo "  ... $(basename "$f" .part): $((size / 1048576)) MB, $(( (size - prev) / 60 / 1024 )) KB/s"
+      last[$f]=$size
+    done < <(find "$IN" -name '*.part' -print0)
+  done
+}
+progress & PROGRESS=$!
+# Killing the loop's `sleep` ends the loop; killing only the loop would leave the sleep running.
+trap 'pkill -P $PROGRESS 2>/dev/null; kill $PROGRESS 2>/dev/null || true' EXIT
+
+pids=()
+
 # 1) OpenStreetMap extract and the region's boundary
 fetch "https://download.geofabrik.de/${GEOFABRIK_PATH}.poly" "$IN/$REGION_ID.poly"
-fetch "https://download.geofabrik.de/${GEOFABRIK_PATH}-latest.osm.pbf" "$IN/$REGION_ID.osm.pbf" &
+fetch "https://download.geofabrik.de/${GEOFABRIK_PATH}-latest.osm.pbf" "$IN/$REGION_ID.osm.pbf" & pids+=($!)
 
 # 2) BRouter routing tiles (one at a time, community server) and the matching lookups.dat
 (
   fetch "https://brouter.de/brouter/profiles2/lookups.dat" "$IN/rd5/lookups.dat"
   for t in $RD5_TILES; do fetch "https://brouter.de/brouter/segments4/$t.rd5" "$IN/rd5/$t.rd5"; done
-) &
+) & pids+=($!)
 
 # 3) Copernicus GLO-30 DEM, 1x1 degree tiles covering the bbox, 4 in parallel
 IFS=, read -r W S E N <<<"$BBOX"
@@ -32,7 +60,10 @@ for lat in $(seq "${S%.*}" "${N%.*}"); do
     name=$(printf 'Copernicus_DSM_COG_10_N%02d_00_E%03d_00_DEM' "$lat" "$lon")
     echo "https://copernicus-dem-30m.s3.amazonaws.com/$name/$name.tif $IN/dem/$name.tif"
   done
-done | xargs -P 4 -n 2 bash -c 'fetch "$0" "$1"' &
+done | xargs -P 4 -n 2 bash -c 'fetch "$0" "$1"' & pids+=($!)
 
-wait
-echo "done: $(du -sh "$IN" | cut -f1) in $IN"
+# Fail if any group failed (plain `wait` would ignore the exit codes).
+status=0
+for p in "${pids[@]}"; do wait "$p" || status=1; done
+echo "inputs: $(du -sh "$IN" | cut -f1) in $IN"
+exit $status
