@@ -76,11 +76,16 @@ jobs:
           distribution: temurin
           java-version: "25" # Planetiler 0.11 requires Java 25
 
+      - name: Region bbox
+        id: bbox
+        run: echo "bbox=$(grep '^BBOX=' "regions/${{ matrix.region }}.env" | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+      # The DEM tiles depend only on the bounding box and never change upstream.
       - name: Cache DEM tiles
         uses: actions/cache@v6
         with:
           path: work/${{ matrix.region }}/input/dem
-          key: dem-${{ matrix.region }}-${{ hashFiles(format('regions/{0}.env', matrix.region)) }}
+          key: dem-${{ matrix.region }}-${{ steps.bbox.outputs.bbox }}
 
       - name: Tools
         run: |
