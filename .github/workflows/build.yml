@@ -75,7 +75,8 @@ jobs:
 
       - name: Region bbox
         id: bbox
-        run: echo "bbox=$(grep '^BBOX=' "regions/${{ matrix.region }}.env" | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+        # cache keys must not contain commas
+        run: echo "bbox=$(grep '^BBOX=' "regions/${{ matrix.region }}.env" | cut -d= -f2 | tr , _)" >> "$GITHUB_OUTPUT"
 
       # The DEM tiles depend only on the bounding box and never change upstream.
       - name: Cache DEM tiles
@@ -113,7 +114,7 @@ jobs:
       - name: Report
         if: always()
         run: |
-          { echo "### ${{ matrix.region }}"; echo '```'; cat "work/${{ matrix.region }}/report.txt" 2>/dev/null; df -h /; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### ${{ matrix.region }}"; echo '```'; cat "work/${{ matrix.region }}/report.txt" 2>/dev/null || echo "no report"; df -h /; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: [prepare, build]
