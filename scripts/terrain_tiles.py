@@ -22,6 +22,13 @@ from osgeo import gdal
 gdal.UseExceptions()
 gdal.SetConfigOption("GDAL_CACHEMAX", "512")
 
+COPERNICUS_ATTRIBUTION = os.environ.get(
+    "COPERNICUS_ATTRIBUTION",
+    '<a href="https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/'
+    'collections-description/COP-DEM" target="_blank">&copy; DLR e.V. 2010-2014 and &copy; Airbus Defence and '
+    'Space GmbH 2014-2018, Copernicus DEM GLO-30 provided under COPERNICUS by the European Union and ESA</a>',
+)
+
 EARTH = 2 * math.pi * 6378137.0
 ORIGIN = EARTH / 2
 
@@ -124,8 +131,8 @@ def main():
         "maxzoom": str(a.maxzoom),
         "bounds": f"{w},{s},{e},{n}",
         "center": f"{(w + e) / 2},{(s + n) / 2},{a.minzoom}",
-        "attribution": "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, "
-                       "provided under COPERNICUS by the European Union and ESA",
+        # MapLibre Android only shows attributions that are HTML links.
+        "attribution": COPERNICUS_ATTRIBUTION,
         "encoding": "terrarium",
         "tileSize": str(a.tile_size),
     }

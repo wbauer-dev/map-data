@@ -20,8 +20,10 @@ PMTILES="$W/tools/pmtiles"
 GDAL_IMAGE="${GDAL_IMAGE:-ghcr.io/osgeo/gdal:ubuntu-small-3.13.1}"
 TIPPECANOE_IMAGE="${TIPPECANOE_IMAGE:-map-data/tippecanoe:2.79.0}"
 JAVA_MEM="${JAVA_MEM:-8g}"
+# Attribution stored in the elevation PMTiles. MapLibre Android only shows attributions that are HTML links.
+export COPERNICUS_ATTRIBUTION='<a href="https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM" target="_blank">&copy; DLR e.V. 2010-2014 and &copy; Airbus Defence and Space GmbH 2014-2018, Copernicus DEM GLO-30 provided under COPERNICUS by the European Union and ESA</a>'
 
-gdal() { docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:$ROOT" -w "$ROOT" "$GDAL_IMAGE" "$@"; }
+gdal() { docker run --rm --user "$(id -u):$(id -g)" -e COPERNICUS_ATTRIBUTION -v "$ROOT:$ROOT" -w "$ROOT" "$GDAL_IMAGE" "$@"; }
 tippecanoe() { docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:$ROOT" -w "$ROOT" "$TIPPECANOE_IMAGE" "$@"; }
 
 # Sample disk usage of work/ every 5 s while a step runs, report the peak.
@@ -73,7 +75,7 @@ step_contours() {
   tippecanoe -q -o "$OUT/$REGION_ID-contours.pmtiles" --force -l contours -Z9 -z14 \
     -T ele:int -T idx:int \
     -j '{"contours":["any",[">=","$zoom",12],["==","idx",1]]}' \
-    --attribution "Copernicus DEM GLO-30, provided under COPERNICUS by the European Union and ESA" \
+    --attribution "$COPERNICUS_ATTRIBUTION" \
     "$TMP/contours-idx.fgb"
   rm -f "$TMP/contours.fgb" "$TMP/contours-idx.fgb"
 }

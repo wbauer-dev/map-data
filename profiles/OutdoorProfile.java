@@ -141,8 +141,10 @@ public class OutdoorProfile implements Profile {
       }
     }
 
+    // Bus and tram shelters are amenity=shelter too; they only clutter towns.
+    boolean transitShelter = sf.hasTag("amenity", "shelter") && sf.hasTag("shelter_type", "public_transport");
     for (Poi poi : POIS) {
-      if (sf.hasTag(poi.key(), poi.value())) {
+      if (!transitShelter && sf.hasTag(poi.key(), poi.value())) {
         var builder = sf.isPoint() ? features.point("outdoor_poi")
           : sf.canBePolygon() ? features.pointOnSurface("outdoor_poi") : null;
         if (builder != null) {
