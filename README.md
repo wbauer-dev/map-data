@@ -44,7 +44,7 @@ If a run fails, its draft release is deleted. The app reads
 
 ## Regions
 
-A region is a small env file in `regions/`: id, name, OSM extract sources (tried in order: openstreetmap.fr, then Geofabrik), outline (`.poly`), bounding box and the BRouter tiles it needs.
+A region is a small env file in `regions/`: id, name, OSM extract sources (tried in order: Geofabrik, which keeps border-crossing ways complete, then the faster openstreetmap.fr), outline (`.poly`), bounding box and the BRouter tiles it needs.
 
 ## Licences and attribution
 
