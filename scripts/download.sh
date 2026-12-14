@@ -15,11 +15,13 @@ fetch() { # url dest
 }
 export -f fetch
 
-# 1) OpenStreetMap extract
+# 1) OpenStreetMap extract and the region's boundary
+fetch "https://download.geofabrik.de/${GEOFABRIK_PATH}.poly" "$IN/$REGION_ID.poly"
 fetch "https://download.geofabrik.de/${GEOFABRIK_PATH}-latest.osm.pbf" "$IN/$REGION_ID.osm.pbf" &
 
-# 2) BRouter routing tiles (one at a time, community server)
+# 2) BRouter routing tiles (one at a time, community server) and the matching lookups.dat
 (
+  fetch "https://brouter.de/brouter/profiles2/lookups.dat" "$IN/rd5/lookups.dat"
   for t in $RD5_TILES; do fetch "https://brouter.de/brouter/segments4/$t.rd5" "$IN/rd5/$t.rd5"; done
 ) &
 

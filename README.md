@@ -26,10 +26,21 @@ docker pull ghcr.io/osgeo/gdal:ubuntu-small-3.13.1
 
 # inputs (OSM extract, Copernicus DEM tiles, BRouter tiles) and build
 scripts/download.sh regions/austria.env
-scripts/build-region.sh regions/austria.env            # or: ... base outdoor contours hillshade routing
+scripts/build-region.sh regions/austria.env            # or: ... base outdoor contours hillshade routing outline
 ```
 
 Results go to `work/<region>/out/`, timings and sizes to `work/<region>/report.txt`. `work/` is not committed.
+
+## CI (GitHub Actions)
+
+`.github/workflows/build.yml` runs monthly (2nd day, 03:00 UTC) and on demand (*Run workflow*):
+
+1. **prepare**: creates a draft release `data-YYYY-MM-DD-<run>`.
+2. **build**: one job per `regions/*.env`, builds the region and uploads its files plus `region-<id>.json`.
+3. **publish**: merges the fragments into `regions.json`, publishes the release as *latest*, keeps the newest 2 releases.
+
+If a run fails, its draft release is deleted. The app reads
+`https://github.com/wbauer-dev/map-data/releases/latest/download/regions.json`.
 
 ## Regions
 

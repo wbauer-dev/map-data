@@ -1,0 +1,145 @@
+name: Build map data
+
+# Builds every region in regions/*.env and publishes the files as one GitHub release.
+# The app reads https://github.com/<repo>/releases/latest/download/regions.json.
+on:
+  schedule:
+    - cron: "0 3 2 * *" # monthly, 2nd day 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-map-data
+  cancel-in-progress: false
+
+env:
+  PLANETILER_VERSION: "0.11.2"
+  PMTILES_VERSION: "1.31.2"
+  TIPPECANOE_VERSION: "2.79.0"
+  GDAL_IMAGE: ghcr.io/osgeo/gdal:ubuntu-small-3.13.1
+  TIPPECANOE_IMAGE: map-data/tippecanoe:2.79.0
+  KEEP_RELEASES: "2"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      regions: ${{ steps.meta.outputs.regions }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag and region list
+        id: meta
+        run: |
+          echo "tag=data-$(date -u +%Y-%m-%d)-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          regions=$(for f in regions/*.env; do basename "$f" .env; done | jq -R . | jq -sc .)
+          echo "regions=$regions" >> "$GITHUB_OUTPUT"
+
+      - name: Create draft release
+        run: |
+          gh release create "${{ steps.meta.outputs.tag }}" -R "${{ github.repository }}" \
+            --draft --target "${{ github.sha }}" --title "Map data ${{ steps.meta.outputs.tag }}" \
+            --notes-file - <<'EOF'
+          Offline map and routing data for the bike map app. Catalog: `regions.json`.
+
+          - Map data © OpenStreetMap contributors (ODbL), base map schema © OpenMapTiles (CC-BY 4.0)
+          - Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA
+          - Routing tiles: BRouter (brouter.de), generated from OpenStreetMap data
+          EOF
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: true
+      matrix:
+        region: ${{ fromJson(needs.prepare.outputs.regions) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker image prune -af > /dev/null
+          df -h /
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache DEM tiles
+        uses: actions/cache@v6
+        with:
+          path: work/${{ matrix.region }}/input/dem
+          key: dem-${{ matrix.region }}-${{ hashFiles(format('regions/{0}.env', matrix.region)) }}
+
+      - name: Tools
+        run: |
+          mkdir -p work/tools && cd work/tools
+          base=https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER_VERSION
+          curl -fsSLO "$base/planetiler.jar" && curl -fsSLO "$base/planetiler.jar.sha256" && sha256sum -c planetiler.jar.sha256
+          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v$PMTILES_VERSION/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" | tar xz pmtiles
+          cd "$GITHUB_WORKSPACE"
+          docker build -q --build-arg TIPPECANOE_VERSION="$TIPPECANOE_VERSION" -t "$TIPPECANOE_IMAGE" docker/tippecanoe
+          docker pull -q "$GDAL_IMAGE"
+
+      - name: Download inputs
+        run: scripts/download.sh "regions/${{ matrix.region }}.env"
+
+      - name: Build
+        env:
+          JAVA_MEM: 10g
+        run: scripts/build-region.sh "regions/${{ matrix.region }}.env"
+
+      - name: Upload to draft release
+        run: |
+          r="${{ matrix.region }}"; out="work/$r/out"
+          python3 scripts/catalog.py region "regions/$r.env" "$out" "$out/region-$r.json"
+          gh release upload "${{ needs.prepare.outputs.tag }}" -R "${{ github.repository }}" --clobber \
+            "$out/$r"-*.pmtiles "$out/$r.geojson" "$out"/routing/*.rd5 "$out/routing/lookups.dat" "$out/region-$r.json"
+
+      - name: Report
+        if: always()
+        run: |
+          { echo "### ${{ matrix.region }}"; echo '```'; cat "work/${{ matrix.region }}/report.txt" 2>/dev/null; df -h /; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Write regions.json and publish
+        run: |
+          tag="${{ needs.prepare.outputs.tag }}"
+          mkdir -p catalog && cd catalog
+          gh release download "$tag" -R "${{ github.repository }}" --pattern 'region-*.json' --pattern lookups.dat
+          python3 ../scripts/catalog.py merge "$tag" \
+            "https://github.com/${{ github.repository }}/releases/download/$tag/" . regions.json region-*.json
+          gh release upload "$tag" -R "${{ github.repository }}" --clobber regions.json
+          gh release edit "$tag" -R "${{ github.repository }}" --draft=false --latest
+          jq '{dataVersion, regions: [.regions[] | {id, downloadSize}]}' regions.json
+
+      - name: Delete old releases
+        run: |
+          gh release list -R "${{ github.repository }}" --exclude-drafts --limit 100 --json tagName,createdAt \
+            --jq "sort_by(.createdAt) | reverse | .[${KEEP_RELEASES}:] | .[].tagName" |
+          while read -r t; do
+            echo "deleting $t"
+            gh release delete "$t" -R "${{ github.repository }}" --yes --cleanup-tag
+          done
+
+  cleanup-failed:
+    needs: [prepare, build, publish]
+    if: failure() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete draft release of the failed run
+        run: gh release delete "${{ needs.prepare.outputs.tag }}" -R "${{ github.repository }}" --yes || true

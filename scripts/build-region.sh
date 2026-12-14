@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Build all map files for one region from work/<region>/input into work/<region>/out.
 # Usage: scripts/build-region.sh regions/austria.env [step...]
-#   steps: base outdoor contours hillshade routing   (default: all)
+#   steps: base outdoor contours hillshade routing outline   (default: all)
 # Writes timings and sizes to work/<region>/report.txt.
 set -euo pipefail
 source "$1"; shift
-STEPS="${*:-base outdoor contours hillshade routing}"
+STEPS="${*:-base outdoor contours hillshade routing outline}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 W="$ROOT/work"
@@ -17,8 +17,8 @@ mkdir -p "$OUT" "$TMP"
 
 PLANETILER="$W/tools/planetiler.jar"
 PMTILES="$W/tools/pmtiles"
-GDAL_IMAGE=ghcr.io/osgeo/gdal:ubuntu-small-3.13.1
-TIPPECANOE_IMAGE=map-data/tippecanoe:2.79.0
+GDAL_IMAGE="${GDAL_IMAGE:-ghcr.io/osgeo/gdal:ubuntu-small-3.13.1}"
+TIPPECANOE_IMAGE="${TIPPECANOE_IMAGE:-map-data/tippecanoe:2.79.0}"
 JAVA_MEM="${JAVA_MEM:-8g}"
 
 gdal() { docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:$ROOT" -w "$ROOT" "$GDAL_IMAGE" "$@"; }
@@ -88,7 +88,14 @@ step_hillshade() {
 
 step_routing() {
   mkdir -p "$OUT/routing"
-  for t in $RD5_TILES; do cp -f "$IN/rd5/$t.rd5" "$OUT/routing/"; done
+  for t in $RD5_TILES lookups; do
+    f="$IN/rd5/$t.rd5"; [[ $t == lookups ]] && f="$IN/rd5/lookups.dat"
+    cp -f "$f" "$OUT/routing/"
+  done
+}
+
+step_outline() {
+  python3 "$ROOT/scripts/catalog.py" outline "$IN/$REGION_ID.poly" "$OUT/$REGION_ID.geojson"
 }
 
 echo "# $REGION_ID build $(date -Iseconds)" >> "$REPORT"
