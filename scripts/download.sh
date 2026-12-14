@@ -15,7 +15,8 @@ fetch() { # url dest
   local t0=$SECONDS
   echo "get  $1"
   # Abort a transfer that stays below 20 KB/s for 2 min, then resume it (-C -) on retry.
-  if curl -fsSL -C - --retry 10 --retry-delay 15 --retry-all-errors \
+  # --retry covers timeouts (incl. that stall abort), 429 and 5xx; a 404 fails at once.
+  if curl -fsSL -C - --retry 10 --retry-delay 15 --retry-connrefused \
        --connect-timeout 30 --speed-limit 20000 --speed-time 120 \
        -o "$2.part" "$1"; then
     mv "$2.part" "$2"
@@ -25,6 +26,15 @@ fetch() { # url dest
   fi
 }
 export -f fetch
+
+fetch_first() { # dest url... : try sources in order; a partial file from one source is never resumed from another
+  local dest=$1; shift
+  for url in "$@"; do
+    fetch "$url" "$dest" && return 0
+    rm -f "${dest:?}.part"
+  done
+  return 1
+}
 
 progress() { # print size and rate of every partial download once a minute
   declare -A last
@@ -44,8 +54,9 @@ trap 'pkill -P $PROGRESS 2>/dev/null; kill $PROGRESS 2>/dev/null || true' EXIT
 pids=()
 
 # 1) OpenStreetMap extract and the region's boundary
-fetch "https://download.geofabrik.de/${GEOFABRIK_PATH}.poly" "$IN/$REGION_ID.poly"
-fetch "https://download.geofabrik.de/${GEOFABRIK_PATH}-latest.osm.pbf" "$IN/$REGION_ID.osm.pbf" & pids+=($!)
+fetch "$POLY_URL" "$IN/$REGION_ID.poly"
+# shellcheck disable=SC2086 # OSM_URLS is a space-separated list
+fetch_first "$IN/$REGION_ID.osm.pbf" $OSM_URLS & pids+=($!)
 
 # 2) BRouter routing tiles (one at a time, community server) and the matching lookups.dat
 (
