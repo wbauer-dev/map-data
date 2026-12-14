@@ -14,7 +14,7 @@ Per region the build produces:
 
 ## Local build
 
-Requirements: Java 21+, Docker, curl.
+Requirements: Java 25+ (Planetiler 0.11), Docker, curl, Python 3.
 
 ```bash
 # one-time tools
