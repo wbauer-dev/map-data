@@ -15,9 +15,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PLANETILER_VERSION: "0.11.2"
-  PMTILES_VERSION: "1.31.2"
-  TIPPECANOE_VERSION: "2.79.0"
+  # Note: Planetiler reads every PLANETILER_* environment variable as an option, so tool
+  # versions are named VERSION_*.
+  VERSION_PLANETILER: "0.11.2"
+  VERSION_PMTILES: "1.31.2"
+  VERSION_TIPPECANOE: "2.79.0"
   GDAL_IMAGE: ghcr.io/osgeo/gdal:ubuntu-small-3.13.1
   TIPPECANOE_IMAGE: map-data/tippecanoe:2.79.0
   KEEP_RELEASES: "2"
@@ -83,11 +85,11 @@ jobs:
       - name: Tools
         run: |
           mkdir -p work/tools && cd work/tools
-          base=https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER_VERSION
+          base=https://github.com/onthegomap/planetiler/releases/download/v$VERSION_PLANETILER
           curl -fsSLO "$base/planetiler.jar" && curl -fsSLO "$base/planetiler.jar.sha256" && sha256sum -c planetiler.jar.sha256
-          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v$PMTILES_VERSION/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" | tar xz pmtiles
+          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v$VERSION_PMTILES/go-pmtiles_${VERSION_PMTILES}_Linux_x86_64.tar.gz" | tar xz pmtiles
           cd "$GITHUB_WORKSPACE"
-          docker build -q --build-arg TIPPECANOE_VERSION="$TIPPECANOE_VERSION" -t "$TIPPECANOE_IMAGE" docker/tippecanoe
+          docker build -q --build-arg TIPPECANOE_VERSION="$VERSION_TIPPECANOE" -t "$TIPPECANOE_IMAGE" docker/tippecanoe
           docker pull -q "$GDAL_IMAGE"
 
       - name: Download inputs
